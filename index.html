@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Сканер этикеток v3</title>
+<title>Сканер этикеток v4</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
@@ -13,52 +13,54 @@
   video { width: 100%; height: 100%; object-fit: cover; }
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .guide-box {
-    position: relative; width: 220px; height: 150px;
-    border: 2px dashed rgba(255,255,255,0.5); border-radius: 10px;
-    box-shadow: 0 0 0 9999px rgba(0,0,0,0.58);
+    position: relative; width: 220px; height: 140px;
+    border: 2px dashed rgba(255,255,255,0.6); border-radius: 10px;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.6);
   }
+  /* Узкая рамка строго под правый верхний угол (без штрихкода слева) */
   .roi-date {
-    position: absolute; top: 10px; right: 10px; width: 170px; height: 44px;
+    position: absolute; top: 8px; right: 8px; width: 118px; height: 42px;
     border: 2.5px solid #00e676; border-radius: 6px;
   }
   .roi-date::after {
     content: "ДАТА"; position: absolute; top: -16px; right: 0;
     font-size: 10px; font-weight: 700; color: #00e676;
   }
+  /* Компактный квадрат строго под цифру 2 (без 'шт.') */
   .roi-digit {
-    position: absolute; bottom: 10px; right: 10px; width: 44px; height: 44px;
-    border: 2.5px solid #ffea00; border-radius: 6px;
+    position: absolute; bottom: 16px; right: 20px; width: 28px; height: 28px;
+    border: 2.5px solid #ffea00; border-radius: 5px;
   }
   .roi-digit::after {
-    content: "ЦИФРА"; position: absolute; bottom: -16px; right: 0;
+    content: "ЦИФРА"; position: absolute; bottom: -16px; right: -4px;
     font-size: 10px; font-weight: 700; color: #ffea00;
   }
   .top-bar {
     position: absolute; top: 10px; left: 10px; right: 10px;
     display: flex; justify-content: space-between; align-items: center; z-index: 10;
   }
-  .status-pill { background: rgba(0,0,0,0.75); padding: 6px 10px; border-radius: 16px; font-size: 12px; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .btn-icon { background: rgba(0,0,0,0.75); border: 1px solid #555; color: #fff; padding: 7px 10px; border-radius: 16px; font-size: 12px; cursor: pointer; }
+  .status-pill { background: rgba(0,0,0,0.75); padding: 6px 10px; border-radius: 16px; font-size: 12px; }
+  .btn-icon { background: rgba(0,0,0,0.75); border: 1px solid #555; color: #fff; padding: 7px 10px; border-radius: 16px; font-size: 12px; }
   .btn-icon.active { background: #ffea00; color: #000; font-weight: 700; }
   .bottom-panel { background: #1a1a1a; padding: 12px 14px 18px; border-top: 1px solid #333; display: flex; flex-direction: column; gap: 10px; }
   .debug-row { display: flex; gap: 8px; align-items: center; justify-content: center; }
-  .debug-row canvas { height: 26px; border: 1px solid #444; background: #fff; }
+  .debug-row canvas { height: 30px; border: 1px solid #444; background: #fff; }
   .results { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
   .card { background: #252525; padding: 8px 10px; border-radius: 8px; }
   .card-label { font-size: 10px; color: #999; text-transform: uppercase; }
   .card-val { font-size: 20px; font-weight: 700; color: #00e676; margin-top: 2px; }
   .card-val.digit { color: #ffea00; text-align: center; }
   .actions { display: flex; gap: 8px; }
-  .btn-scan { flex: 2; background: #00e676; color: #000; border: none; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .btn-scan { flex: 2; background: #00e676; color: #000; border: none; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 700; }
   .btn-scan:disabled { background: #444; color: #888; }
-  .btn-copy { flex: 1; background: #333; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .btn-copy { flex: 1; background: #333; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 13px; font-weight: 600; }
 </style>
 </head>
 <body>
 <div class="camera-wrap">
   <video id="video" autoplay playsinline muted></video>
   <div class="top-bar">
-    <div class="status-pill" id="status">v3: Запуск...</div>
+    <div class="status-pill" id="status">v4: Загрузка...</div>
     <div style="display:flex;gap:5px;">
       <button class="btn-icon" id="btnZoom">Зум</button>
       <button class="btn-icon" id="btnTorch">Свет</button>
@@ -86,14 +88,11 @@
     <button class="btn-copy" id="btnCopy">Копировать</button>
   </div>
 </div>
-
 <script>
   if (window.Telegram?.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
   const video = document.getElementById('video');
   const statusEl = document.getElementById('status');
   const btnScan = document.getElementById('btnScan');
-  const btnTorch = document.getElementById('btnTorch');
-  const btnZoom = document.getElementById('btnZoom');
   const resDateEl = document.getElementById('resDate');
   const resDigitEl = document.getElementById('resDigit');
   let worker = null, track = null, torchOn = false, zoom = 1;
@@ -101,55 +100,38 @@
   async function init() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-        audio: false
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
       });
       video.srcObject = stream;
       track = stream.getVideoTracks()[0];
-    } catch (e) {
-      statusEl.textContent = 'v3: Нет доступа к камере';
-      return;
-    }
+    } catch (e) { statusEl.textContent = 'v4: Нет камеры'; return; }
 
     try {
-      if (typeof Tesseract === 'undefined') {
-        throw new Error('Библиотека Tesseract.js не загрузилась (проверьте интернет/VPN)');
-      }
-      statusEl.textContent = 'v3: Загрузка ядра OCR...';
       worker = await Tesseract.createWorker('eng', 1, {
         logger: m => {
-          if (m.status) {
-            const pct = m.progress ? ' ' + Math.round(m.progress * 100) + '%' : '';
-            statusEl.textContent = 'v3: ' + m.status + pct;
-          }
+          if (m.status) statusEl.textContent = 'v4: ' + m.status;
         }
       });
-      statusEl.textContent = 'v3: Готово';
+      statusEl.textContent = 'v4: Готово';
       btnScan.disabled = false;
     } catch (err) {
-      const msg = err?.message || (typeof err === 'string' ? err : JSON.stringify(err));
-      statusEl.textContent = 'v3: Ошибка OCR';
-      alert('Ошибка загрузки OCR: ' + msg);
+      statusEl.textContent = 'v4: Ошибка OCR';
+      alert('Ошибка OCR: ' + (err?.message || JSON.stringify(err)));
     }
   }
 
-  btnTorch.onclick = async () => {
+  document.getElementById('btnTorch').onclick = async () => {
     if (!track) return;
-    try {
-      torchOn = !torchOn;
-      await track.applyConstraints({ advanced: [{ torch: torchOn }] });
-      btnTorch.classList.toggle('active', torchOn);
-    } catch (e) {}
+    try { torchOn = !torchOn; await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (e) {}
   };
 
-  btnZoom.onclick = async () => {
+  document.getElementById('btnZoom').onclick = async () => {
     if (!track) return;
     try {
       const caps = track.getCapabilities();
       if (!caps.zoom) return;
       zoom = zoom === 1 ? Math.min(2, caps.zoom.max) : 1;
       await track.applyConstraints({ advanced: [{ zoom }] });
-      btnZoom.classList.toggle('active', zoom > 1);
     } catch (e) {}
   };
 
@@ -175,7 +157,7 @@
     for (let i = 0, j = 0; i < d.length; i += 4, j++) {
       gArr[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += gArr[j];
     }
-    const thr = (sum / gArr.length) * (invert ? 0.85 : 0.88);
+    const thr = (sum / gArr.length) * (invert ? 0.85 : 0.93);
     for (let i = 0, j = 0; i < d.length; i += 4, j++) {
       let ink = gArr[j] < thr;
       if (invert) ink = !ink;
@@ -206,11 +188,11 @@
     const dates = [], digits = [];
 
     for (let i = 1; i <= 3; i++) {
-      statusEl.textContent = `Кадр ${i}/3...`;
-      crop(rDate, pDate, false, 2.5);
-      crop(rDigit, pDigit, true, 3.0);
+      statusEl.textContent = `v4: Кадр ${i}/3...`;
+      crop(rDate, pDate, false, 3.0);
+      crop(rDigit, pDigit, true, 3.5);
 
-      await worker.setParameters({ tessedit_char_whitelist: '0123456789.', tessedit_pageseg_mode: '7' });
+      await worker.setParameters({ tessedit_char_whitelist: '0123456789.', tessedit_pageseg_mode: '6' });
       const a = await worker.recognize(pDate);
       dates.push(parseDate(a.data.text));
 
@@ -221,17 +203,17 @@
 
       if (i < 3) await new Promise(r => setTimeout(r, 100));
     }
-
-    resDateEl.textContent = bestOf(dates) || 'Не найдено';
-    resDigitEl.textContent = bestOf(digits) || '?';
-    statusEl.textContent = 'v3: Готово';
+    const fd = bestOf(dates), fg = bestOf(digits);
+    resDateEl.textContent = fd || 'Не найдено';
+    resDigitEl.textContent = fg || '?';
+    statusEl.textContent = 'v4: Готово';
     btnScan.disabled = false;
   };
 
   document.getElementById('btnCopy').onclick = () => {
     navigator.clipboard?.writeText(`${resDateEl.textContent} | ${resDigitEl.textContent}`);
-    statusEl.textContent = 'Скопировано!';
-    setTimeout(() => statusEl.textContent = 'v3: Готово', 1200);
+    statusEl.textContent = 'v4: Скопировано!';
+    setTimeout(() => statusEl.textContent = 'v4: Готово', 1200);
   };
 
   init();
