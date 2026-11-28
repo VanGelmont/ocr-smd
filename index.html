@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Сканер этикеток</title>
+<title>Сканер этикеток v3</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body { background: #111; color: #fff; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
   .camera-wrap { position: relative; flex: 1; width: 100%; overflow: hidden; background: #000; }
   video { width: 100%; height: 100%; object-fit: cover; }
@@ -37,8 +37,8 @@
     position: absolute; top: 10px; left: 10px; right: 10px;
     display: flex; justify-content: space-between; align-items: center; z-index: 10;
   }
-  .status-pill { background: rgba(0,0,0,0.75); padding: 6px 10px; border-radius: 16px; font-size: 12px; }
-  .btn-icon { background: rgba(0,0,0,0.75); border: 1px solid #555; color: #fff; padding: 7px 10px; border-radius: 16px; font-size: 12px; }
+  .status-pill { background: rgba(0,0,0,0.75); padding: 6px 10px; border-radius: 16px; font-size: 12px; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn-icon { background: rgba(0,0,0,0.75); border: 1px solid #555; color: #fff; padding: 7px 10px; border-radius: 16px; font-size: 12px; cursor: pointer; }
   .btn-icon.active { background: #ffea00; color: #000; font-weight: 700; }
   .bottom-panel { background: #1a1a1a; padding: 12px 14px 18px; border-top: 1px solid #333; display: flex; flex-direction: column; gap: 10px; }
   .debug-row { display: flex; gap: 8px; align-items: center; justify-content: center; }
@@ -49,16 +49,16 @@
   .card-val { font-size: 20px; font-weight: 700; color: #00e676; margin-top: 2px; }
   .card-val.digit { color: #ffea00; text-align: center; }
   .actions { display: flex; gap: 8px; }
-  .btn-scan { flex: 2; background: #00e676; color: #000; border: none; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 700; }
+  .btn-scan { flex: 2; background: #00e676; color: #000; border: none; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; }
   .btn-scan:disabled { background: #444; color: #888; }
-  .btn-copy { flex: 1; background: #333; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .btn-copy { flex: 1; background: #333; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
 </style>
 </head>
 <body>
 <div class="camera-wrap">
   <video id="video" autoplay playsinline muted></video>
   <div class="top-bar">
-    <div class="status-pill" id="status">Загрузка OCR...</div>
+    <div class="status-pill" id="status">v3: Запуск...</div>
     <div style="display:flex;gap:5px;">
       <button class="btn-icon" id="btnZoom">Зум</button>
       <button class="btn-icon" id="btnTorch">Свет</button>
@@ -92,6 +92,8 @@
   const video = document.getElementById('video');
   const statusEl = document.getElementById('status');
   const btnScan = document.getElementById('btnScan');
+  const btnTorch = document.getElementById('btnTorch');
+  const btnZoom = document.getElementById('btnZoom');
   const resDateEl = document.getElementById('resDate');
   const resDigitEl = document.getElementById('resDigit');
   let worker = null, track = null, torchOn = false, zoom = 1;
@@ -105,47 +107,49 @@
       video.srcObject = stream;
       track = stream.getVideoTracks()[0];
     } catch (e) {
-      statusEl.textContent = 'Нет доступа к камере';
+      statusEl.textContent = 'v3: Нет доступа к камере';
       return;
     }
 
     try {
-      statusEl.textContent = 'Скачиваю OCR...';
+      if (typeof Tesseract === 'undefined') {
+        throw new Error('Библиотека Tesseract.js не загрузилась (проверьте интернет/VPN)');
+      }
+      statusEl.textContent = 'v3: Загрузка ядра OCR...';
       worker = await Tesseract.createWorker('eng', 1, {
-        workerPath: 'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/worker.min.js',
-        corePath: 'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js-core/5.1.0/tesseract-core-simd.wasm.js',
-        langPath: 'https://tessdata.projectnaptha.com/4.0.0_fast',
         logger: m => {
-          if (m.status === 'loading language traineddata') {
-            statusEl.textContent = `Язык: ${Math.round((m.progress || 0) * 100)}%`;
+          if (m.status) {
+            const pct = m.progress ? ' ' + Math.round(m.progress * 100) + '%' : '';
+            statusEl.textContent = 'v3: ' + m.status + pct;
           }
         }
       });
-      statusEl.textContent = 'Готово';
+      statusEl.textContent = 'v3: Готово';
       btnScan.disabled = false;
     } catch (err) {
-      statusEl.textContent = 'Ошибка сети OCR';
-      alert('Не удалось загрузить базу OCR: ' + err.message);
+      const msg = err?.message || (typeof err === 'string' ? err : JSON.stringify(err));
+      statusEl.textContent = 'v3: Ошибка OCR';
+      alert('Ошибка загрузки OCR: ' + msg);
     }
   }
 
-  document.getElementById('btnTorch').onclick = async () => {
+  btnTorch.onclick = async () => {
     if (!track) return;
     try {
       torchOn = !torchOn;
       await track.applyConstraints({ advanced: [{ torch: torchOn }] });
-      document.getElementById('btnTorch').classList.toggle('active', torchOn);
+      btnTorch.classList.toggle('active', torchOn);
     } catch (e) {}
   };
 
-  document.getElementById('btnZoom').onclick = async () => {
+  btnZoom.onclick = async () => {
     if (!track) return;
     try {
       const caps = track.getCapabilities();
       if (!caps.zoom) return;
       zoom = zoom === 1 ? Math.min(2, caps.zoom.max) : 1;
       await track.applyConstraints({ advanced: [{ zoom }] });
-      document.getElementById('btnZoom').classList.toggle('active', zoom > 1);
+      btnZoom.classList.toggle('active', zoom > 1);
     } catch (e) {}
   };
 
@@ -220,14 +224,14 @@
 
     resDateEl.textContent = bestOf(dates) || 'Не найдено';
     resDigitEl.textContent = bestOf(digits) || '?';
-    statusEl.textContent = 'Готово';
+    statusEl.textContent = 'v3: Готово';
     btnScan.disabled = false;
   };
 
   document.getElementById('btnCopy').onclick = () => {
     navigator.clipboard?.writeText(`${resDateEl.textContent} | ${resDigitEl.textContent}`);
     statusEl.textContent = 'Скопировано!';
-    setTimeout(() => statusEl.textContent = 'Готово', 1200);
+    setTimeout(() => statusEl.textContent = 'v3: Готово', 1200);
   };
 
   init();
