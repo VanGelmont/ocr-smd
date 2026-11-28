@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Сканер этикеток v4</title>
+<title>Сканер этикеток v7</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
@@ -11,57 +11,109 @@
   body { background: #111; color: #fff; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
   .camera-wrap { position: relative; flex: 1; width: 100%; overflow: hidden; background: #000; }
   video { width: 100%; height: 100%; object-fit: cover; }
+
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .guide-box {
-    position: relative; width: 220px; height: 140px;
-    border: 2px dashed rgba(255,255,255,0.6); border-radius: 10px;
-    box-shadow: 0 0 0 9999px rgba(0,0,0,0.6);
+    position: relative; width: 250px; height: 165px;
+    border: 2px dashed rgba(255,255,255,0.45); border-radius: 10px;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.58);
   }
-  /* Узкая рамка строго под правый верхний угол (без штрихкода слева) */
+
   .roi-date {
-    position: absolute; top: 8px; right: 8px; width: 118px; height: 42px;
-    border: 2.5px solid #00e676; border-radius: 6px;
+    position: absolute; top: 8px; right: 8px; width: 125px; height: 40px;
+    border: 2px solid #00e676; border-radius: 5px;
   }
   .roi-date::after {
-    content: "ДАТА"; position: absolute; top: -16px; right: 0;
-    font-size: 10px; font-weight: 700; color: #00e676;
+    content: "ДАТА"; position: absolute; top: -14px; right: 0;
+    font-size: 9px; font-weight: 700; color: #00e676;
   }
-  /* Компактный квадрат строго под цифру 2 (без 'шт.') */
+
+  .roi-comp {
+    position: absolute; top: 53px; left: 8px; right: 8px; height: 32px;
+    border: 2px solid #ff9100; border-radius: 5px;
+  }
+  .roi-comp::after {
+    content: "КОМПОНЕНТ"; position: absolute; top: -13px; left: 0;
+    font-size: 9px; font-weight: 700; color: #ff9100;
+  }
+
+  .roi-keeper {
+    position: absolute; bottom: 10px; left: 8px; width: 185px; height: 28px;
+    border: 2px solid #40c4ff; border-radius: 5px;
+  }
+  .roi-keeper::after {
+    content: "КЛАДОВЩИК"; position: absolute; bottom: -14px; left: 0;
+    font-size: 9px; font-weight: 700; color: #40c4ff;
+  }
+
   .roi-digit {
-    position: absolute; bottom: 16px; right: 20px; width: 28px; height: 28px;
-    border: 2.5px solid #ffea00; border-radius: 5px;
+    position: absolute; bottom: 10px; right: 12px; width: 28px; height: 28px;
+    border: 2px solid #ffea00; border-radius: 5px;
   }
   .roi-digit::after {
-    content: "ЦИФРА"; position: absolute; bottom: -16px; right: -4px;
-    font-size: 10px; font-weight: 700; color: #ffea00;
+    content: "№"; position: absolute; bottom: -14px; right: 6px;
+    font-size: 9px; font-weight: 700; color: #ffea00;
   }
+
   .top-bar {
     position: absolute; top: 10px; left: 10px; right: 10px;
-    display: flex; justify-content: space-between; align-items: center; z-index: 10;
+    display: flex; justify-content: space-between; align-items: center; z-index: 10; gap: 6px;
   }
-  .status-pill { background: rgba(0,0,0,0.75); padding: 6px 10px; border-radius: 16px; font-size: 12px; }
-  .btn-icon { background: rgba(0,0,0,0.75); border: 1px solid #555; color: #fff; padding: 7px 10px; border-radius: 16px; font-size: 12px; }
-  .btn-icon.active { background: #ffea00; color: #000; font-weight: 700; }
-  .bottom-panel { background: #1a1a1a; padding: 12px 14px 18px; border-top: 1px solid #333; display: flex; flex-direction: column; gap: 10px; }
-  .debug-row { display: flex; gap: 8px; align-items: center; justify-content: center; }
-  .debug-row canvas { height: 30px; border: 1px solid #444; background: #fff; }
-  .results { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
-  .card { background: #252525; padding: 8px 10px; border-radius: 8px; }
-  .card-label { font-size: 10px; color: #999; text-transform: uppercase; }
-  .card-val { font-size: 20px; font-weight: 700; color: #00e676; margin-top: 2px; }
+  .status-pill { background: rgba(0,0,0,0.78); padding: 6px 10px; border-radius: 16px; font-size: 11px; white-space: nowrap; }
+  .btn-icon { background: rgba(0,0,0,0.78); border: 1px solid #555; color: #fff; padding: 6px 10px; border-radius: 16px; font-size: 11px; cursor: pointer; }
+  .btn-icon.active { background: #ffea00; color: #000; font-weight: 700; border-color: #ffea00; }
+
+  .bottom-panel { background: #1a1a1a; padding: 10px 12px 14px; border-top: 1px solid #333; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
+  .debug-row { display: flex; gap: 6px; align-items: center; justify-content: center; }
+  .debug-row canvas { height: 20px; border: 1px solid #444; background: #fff; }
+
+  .comp-card {
+    background: #252525; padding: 7px 10px; border-radius: 8px; border: 1px solid #333;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .comp-info { flex: 1; min-width: 0; }
+  .comp-badge { font-size: 9px; padding: 1px 5px; border-radius: 4px; font-weight: 700; margin-left: 5px; vertical-align: middle; }
+  .badge-db { background: rgba(0,230,118,0.2); color: #00e676; }
+  .badge-new { background: rgba(64,196,255,0.2); color: #40c4ff; }
+  .comp-val { font-size: 14px; font-weight: 700; color: #ff9100; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn-add-db {
+    background: #2979ff; color: #fff; border: none; padding: 7px 10px; border-radius: 6px;
+    font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; display: none;
+  }
+
+  .results { display: grid; grid-template-columns: 1.3fr 1.3fr 0.6fr; gap: 6px; }
+  .card { background: #252525; padding: 6px 8px; border-radius: 8px; border: 1px solid #333; }
+  .card-label { font-size: 9px; color: #999; text-transform: uppercase; }
+  .card-val { font-size: 14px; font-weight: 700; color: #00e676; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-val.keeper { color: #40c4ff; }
   .card-val.digit { color: #ffea00; text-align: center; }
+
   .actions { display: flex; gap: 8px; }
-  .btn-scan { flex: 2; background: #00e676; color: #000; border: none; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 700; }
+  .btn-scan { flex: 2; background: #00e676; color: #000; border: none; padding: 12px; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
   .btn-scan:disabled { background: #444; color: #888; }
-  .btn-copy { flex: 1; background: #333; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .btn-copy { flex: 1; background: #333; color: #fff; border: none; padding: 12px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+  .modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 50;
+    display: none; flex-direction: column; padding: 16px;
+  }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .modal-add { display: flex; gap: 6px; margin-bottom: 12px; }
+  .modal-add input { flex: 1; background: #222; border: 1px solid #444; color: #fff; padding: 9px; border-radius: 8px; font-size: 13px; }
+  .modal-add button { background: #00e676; color: #000; border: none; padding: 0 14px; border-radius: 8px; font-weight: 700; }
+  .db-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .db-item { background: #222; padding: 9px 12px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+  .db-del { background: #ff5252; color: #fff; border: none; padding: 4px 8px; border-radius: 5px; font-size: 11px; }
 </style>
 </head>
 <body>
+
 <div class="camera-wrap">
   <video id="video" autoplay playsinline muted></video>
   <div class="top-bar">
-    <div class="status-pill" id="status">v4: Загрузка...</div>
-    <div style="display:flex;gap:5px;">
+    <div class="status-pill" id="status">v7: Загрузка...</div>
+    <div style="display:flex;gap:4px;">
+      <button class="btn-icon" id="btnDb">База (0)</button>
       <button class="btn-icon" id="btnZoom">Зум</button>
       <button class="btn-icon" id="btnTorch">Свет</button>
     </div>
@@ -69,54 +121,151 @@
   <div class="overlay">
     <div class="guide-box">
       <div class="roi-date" id="roiDate"></div>
+      <div class="roi-comp" id="roiComp"></div>
+      <div class="roi-keeper" id="roiKeeper"></div>
       <div class="roi-digit" id="roiDigit"></div>
     </div>
   </div>
 </div>
+
 <div class="bottom-panel">
   <div class="debug-row">
-    <span style="font-size:11px;color:#777;">Фильтр:</span>
     <canvas id="prevDate"></canvas>
+    <canvas id="prevComp"></canvas>
+    <canvas id="prevKeeper"></canvas>
     <canvas id="prevDigit"></canvas>
   </div>
+
+  <div class="comp-card">
+    <div class="comp-info">
+      <div class="card-label">Компонент <span id="compBadge" class="comp-badge" style="display:none;"></span></div>
+      <div class="comp-val" id="resComp">—</div>
+    </div>
+    <button class="btn-add-db" id="btnQuickAdd">+ В базу</button>
+  </div>
+
   <div class="results">
     <div class="card"><div class="card-label">Дата прихода</div><div class="card-val" id="resDate">—</div></div>
+    <div class="card"><div class="card-label">Кладовщик</div><div class="card-val keeper" id="resKeeper">—</div></div>
     <div class="card"><div class="card-label">Метка</div><div class="card-val digit" id="resDigit">—</div></div>
   </div>
+
   <div class="actions">
     <button class="btn-scan" id="btnScan" disabled>Сканировать</button>
     <button class="btn-copy" id="btnCopy">Копировать</button>
   </div>
 </div>
+
+<div class="modal" id="dbModal">
+  <div class="modal-header">
+    <h3>Справочник компонентов</h3>
+    <button class="btn-icon" id="btnCloseDb">Закрыть</button>
+  </div>
+  <div class="modal-add">
+    <input type="text" id="newCompInput" placeholder="Например: Резистор 2010 - 150 Ом">
+    <button id="btnManualAdd">Добавить</button>
+  </div>
+  <div class="db-list" id="dbList"></div>
+</div>
+
 <script>
   if (window.Telegram?.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
+
+  const KEEPERS = ['Савина', 'Кравченко', 'Ширяев', 'Ситоносицкая'];
+  const STORAGE_KEY = 'sklad_components_db_v1';
+
+  let componentsDB = JSON.parse(localStorage.getItem(STORAGE_KEY) || '["Резистор 2010 - 150 Ом"]');
+
   const video = document.getElementById('video');
   const statusEl = document.getElementById('status');
   const btnScan = document.getElementById('btnScan');
+  const btnDb = document.getElementById('btnDb');
+  const resCompEl = document.getElementById('resComp');
+  const compBadge = document.getElementById('compBadge');
+  const btnQuickAdd = document.getElementById('btnQuickAdd');
   const resDateEl = document.getElementById('resDate');
+  const resKeeperEl = document.getElementById('resKeeper');
   const resDigitEl = document.getElementById('resDigit');
-  let worker = null, track = null, torchOn = false, zoom = 1;
+
+  let worker = null, track = null, torchOn = false, zoom = 1, lastRawComp = '';
+
+  function saveDB() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(componentsDB));
+    btnDb.textContent = `База (${componentsDB.length})`;
+  }
+  saveDB();
+
+  function renderDbList() {
+    const list = document.getElementById('dbList');
+    list.innerHTML = '';
+    componentsDB.forEach((item, idx) => {
+      const div = document.createElement('div');
+      div.className = 'db-item';
+      div.innerHTML = `<span>${item}</span><button class="db-del">Удалить</button>`;
+      div.querySelector('.db-del').onclick = () => {
+        componentsDB.splice(idx, 1);
+        saveDB();
+        renderDbList();
+      };
+      list.appendChild(div);
+    });
+  }
+
+  btnDb.onclick = () => { renderDbList(); document.getElementById('dbModal').style.display = 'flex'; };
+  document.getElementById('btnCloseDb').onclick = () => { document.getElementById('dbModal').style.display = 'none'; };
+  document.getElementById('btnManualAdd').onclick = () => {
+    const inp = document.getElementById('newCompInput');
+    const val = inp.value.trim();
+    if (val && !componentsDB.includes(val)) {
+      componentsDB.unshift(val);
+      saveDB();
+      renderDbList();
+      inp.value = '';
+    }
+  };
+
+  btnQuickAdd.onclick = () => {
+    const edited = prompt('Проверьте название перед сохранением в справочник:', lastRawComp);
+    if (edited && edited.trim()) {
+      const clean = edited.trim();
+      if (!componentsDB.includes(clean)) {
+        componentsDB.unshift(clean);
+        saveDB();
+      }
+      resCompEl.textContent = clean;
+      resCompEl.style.color = '#00e676';
+      compBadge.textContent = 'В базе';
+      compBadge.className = 'comp-badge badge-db';
+      btnQuickAdd.style.display = 'none';
+    }
+  };
 
   async function init() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false
       });
       video.srcObject = stream;
       track = stream.getVideoTracks()[0];
-    } catch (e) { statusEl.textContent = 'v4: Нет камеры'; return; }
+    } catch (e) {
+      statusEl.textContent = 'v7: Нет камеры';
+      return;
+    }
 
     try {
-      worker = await Tesseract.createWorker('eng', 1, {
+      worker = await Tesseract.createWorker(['rus', 'eng'], 1, {
         logger: m => {
-          if (m.status) statusEl.textContent = 'v4: ' + m.status;
+          if (m.progress) {
+            statusEl.textContent = `v7: ${Math.round(m.progress * 100)}%`;
+          }
         }
       });
-      statusEl.textContent = 'v4: Готово';
+      statusEl.textContent = 'v7: Готово';
       btnScan.disabled = false;
     } catch (err) {
-      statusEl.textContent = 'v4: Ошибка OCR';
-      alert('Ошибка OCR: ' + (err?.message || JSON.stringify(err)));
+      statusEl.textContent = 'v7: Ошибка OCR';
+      alert('Ошибка загрузки OCR: ' + (err?.message || String(err)));
     }
   }
 
@@ -135,7 +284,8 @@
     } catch (e) {}
   };
 
-  function crop(roiEl, canvas, invert, scale) {
+  function crop(roiEl, canvas, opts = {}) {
+    const { invert = false, scale = 2.5, thrMult = 0.92, trimEdge = 0 } = opts;
     const vR = video.getBoundingClientRect(), rR = roiEl.getBoundingClientRect();
     const vw = video.videoWidth, vh = video.videoHeight, cw = vR.width, ch = vR.height;
     const vRatio = vw / vh, cRatio = cw / ch;
@@ -147,23 +297,90 @@
     const sy = (rR.top - vR.top + offY) * (vh / rH);
     const sw = rR.width * (vw / rW), sh = rR.height * (vh / rH);
 
-    canvas.width = Math.round(sw * scale); canvas.height = Math.round(sh * scale);
+    canvas.width = Math.round(sw * scale);
+    canvas.height = Math.round(sh * scale);
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height), d = img.data;
-    const gArr = new Uint8Array(d.length / 4);
+    const w = canvas.width, h = canvas.height;
+    const gArr = new Uint8Array(w * h);
     let sum = 0;
     for (let i = 0, j = 0; i < d.length; i += 4, j++) {
-      gArr[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += gArr[j];
+      gArr[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      sum += gArr[j];
     }
-    const thr = (sum / gArr.length) * (invert ? 0.85 : 0.93);
-    for (let i = 0, j = 0; i < d.length; i += 4, j++) {
-      let ink = gArr[j] < thr;
-      if (invert) ink = !ink;
-      d[i] = d[i + 1] = d[i + 2] = ink ? 0 : 255;
+    const thr = (sum / gArr.length) * thrMult;
+    const padX = Math.floor(w * trimEdge), padY = Math.floor(h * trimEdge);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const j = y * w + x;
+        const i = j * 4;
+        if (trimEdge > 0 && (x < padX || x >= w - padX || y < padY || y >= h - padY)) {
+          d[i] = d[i + 1] = d[i + 2] = 255;
+          continue;
+        }
+        let ink = gArr[j] < thr;
+        if (invert) ink = !ink;
+        d[i] = d[i + 1] = d[i + 2] = ink ? 0 : 255;
+      }
     }
     ctx.putImageData(img, 0, 0);
+  }
+
+  function levenshtein(a, b) {
+    const dp = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
+    for (let i = 0; i <= a.length; i++) dp[i][0] = i;
+    for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      }
+    }
+    return dp[a.length][b.length];
+  }
+
+  function normalizeLookalikes(str) {
+    return str.toUpperCase()
+      .replace(/A/g, 'А').replace(/B/g, 'В').replace(/E/g, 'Е').replace(/K/g, 'К')
+      .replace(/M/g, 'М').replace(/H/g, 'Н').replace(/O/g, 'О').replace(/P/g, 'Р')
+      .replace(/C/g, 'С').replace(/T/g, 'Т').replace(/X/g, 'Х').replace(/Y/g, 'У');
+  }
+
+  function matchKeeper(raw) {
+    let clean = normalizeLookalikes(raw).replace(/КЛАДОВЩИК[:\s]*/g, '').replace(/[^А-ЯЁ]/g, '');
+    if (clean.length < 3) return null;
+    let best = null, minDist = 99;
+    for (const k of KEEPERS) {
+      const target = k.toUpperCase();
+      const dist = levenshtein(clean, target);
+      if (dist < minDist) { minDist = dist; best = k; }
+    }
+    return minDist <= Math.ceil(best.length * 0.45) ? best : null;
+  }
+
+  function matchComponent(raw) {
+    const clean = raw.replace(/[
+]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (clean.length < 3) return { text: null, isKnown: false };
+    const normRaw = normalizeLookalikes(clean).replace(/[^А-ЯЁ0-9]/g, '');
+
+    let bestItem = null, bestRatio = 0;
+    for (const item of componentsDB) {
+      const normDb = normalizeLookalikes(item).replace(/[^А-ЯЁ0-9]/g, '');
+      const maxLen = Math.max(normRaw.length, normDb.length);
+      if (!maxLen) continue;
+      const dist = levenshtein(normRaw, normDb);
+      const ratio = 1 - dist / maxLen;
+      if (ratio > bestRatio) { bestRatio = ratio; bestItem = item; }
+    }
+
+    if (bestRatio >= 0.72) {
+      return { text: bestItem, isKnown: true };
+    }
+    return { text: clean, isKnown: false };
   }
 
   function parseDate(txt) {
@@ -173,47 +390,71 @@
     return (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2020 && y <= 2035) ? `${m[1]}.${m[2]}.${m[3]}` : null;
   }
 
-  function bestOf(arr) {
-    const f = arr.filter(Boolean);
-    if (!f.length) return null;
-    const c = {}; let b = f[0], max = 0;
-    for (const x of f) { c[x] = (c[x] || 0) + 1; if (c[x] > max) { max = c[x]; b = x; } }
-    return b;
-  }
-
   btnScan.onclick = async () => {
     btnScan.disabled = true;
-    const pDate = document.getElementById('prevDate'), pDigit = document.getElementById('prevDigit');
-    const rDate = document.getElementById('roiDate'), rDigit = document.getElementById('roiDigit');
-    const dates = [], digits = [];
+    statusEl.textContent = 'v7: Читаю...';
 
-    for (let i = 1; i <= 3; i++) {
-      statusEl.textContent = `v4: Кадр ${i}/3...`;
-      crop(rDate, pDate, false, 3.0);
-      crop(rDigit, pDigit, true, 3.5);
+    const pDate = document.getElementById('prevDate');
+    const pComp = document.getElementById('prevComp');
+    const pKeeper = document.getElementById('prevKeeper');
+    const pDigit = document.getElementById('prevDigit');
 
-      await worker.setParameters({ tessedit_char_whitelist: '0123456789.', tessedit_pageseg_mode: '6' });
-      const a = await worker.recognize(pDate);
-      dates.push(parseDate(a.data.text));
+    crop(document.getElementById('roiDate'), pDate, { scale: 2.5, thrMult: 0.93 });
+    crop(document.getElementById('roiComp'), pComp, { scale: 2.2, thrMult: 0.90 });
+    crop(document.getElementById('roiKeeper'), pKeeper, { scale: 2.5, thrMult: 0.90 });
+    crop(document.getElementById('roiDigit'), pDigit, { invert: true, scale: 3.5, thrMult: 0.85, trimEdge: 0.18 });
 
-      await worker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '10' });
-      const b = await worker.recognize(pDigit);
-      const dig = b.data.text.replace(/\D/g, '');
-      digits.push(dig ? dig[0] : null);
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789.', tessedit_pageseg_mode: '6' });
+    const rDate = await worker.recognize(pDate);
 
-      if (i < 3) await new Promise(r => setTimeout(r, 100));
+    await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '7' });
+    const rComp = await worker.recognize(pComp);
+
+    await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '7' });
+    const rKeeper = await worker.recognize(pKeeper);
+
+    await worker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '10' });
+    const rDigit = await worker.recognize(pDigit);
+
+    const foundDate = parseDate(rDate.data.text);
+    const foundKeeper = matchKeeper(rKeeper.data.text);
+    const foundDigit = rDigit.data.text.replace(/\D/g, '')[0] || null;
+    const compRes = matchComponent(rComp.data.text);
+
+    resDateEl.textContent = foundDate || 'Не найдено';
+    resKeeperEl.textContent = foundKeeper || 'Не найдено';
+    resDigitEl.textContent = foundDigit || '?';
+
+    if (compRes.text) {
+      lastRawComp = compRes.text;
+      resCompEl.textContent = compRes.text;
+      compBadge.style.display = 'inline-block';
+      if (compRes.isKnown) {
+        resCompEl.style.color = '#00e676';
+        compBadge.textContent = 'Из базы';
+        compBadge.className = 'comp-badge badge-db';
+        btnQuickAdd.style.display = 'none';
+      } else {
+        resCompEl.style.color = '#40c4ff';
+        compBadge.textContent = 'Новый';
+        compBadge.className = 'comp-badge badge-new';
+        btnQuickAdd.style.display = 'block';
+      }
+    } else {
+      resCompEl.textContent = 'Не найдено';
+      compBadge.style.display = 'none';
+      btnQuickAdd.style.display = 'none';
     }
-    const fd = bestOf(dates), fg = bestOf(digits);
-    resDateEl.textContent = fd || 'Не найдено';
-    resDigitEl.textContent = fg || '?';
-    statusEl.textContent = 'v4: Готово';
+
+    statusEl.textContent = 'v7: Готово';
     btnScan.disabled = false;
   };
 
   document.getElementById('btnCopy').onclick = () => {
-    navigator.clipboard?.writeText(`${resDateEl.textContent} | ${resDigitEl.textContent}`);
-    statusEl.textContent = 'v4: Скопировано!';
-    setTimeout(() => statusEl.textContent = 'v4: Готово', 1200);
+    const out = `${resCompEl.textContent} | ${resDateEl.textContent} | ${resKeeperEl.textContent} | ${resDigitEl.textContent}`;
+    navigator.clipboard?.writeText(out);
+    statusEl.textContent = 'v7: Скопировано!';
+    setTimeout(() => statusEl.textContent = 'v7: Готово', 1200);
   };
 
   init();
