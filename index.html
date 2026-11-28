@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Сканер этикеток</title>
-<script src="https://telegram.org"></script>
-<script src="https://jsdelivr.net"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
   body { background: #111; color: #fff; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
@@ -86,6 +86,7 @@
     <button class="btn-copy" id="btnCopy">Копировать</button>
   </div>
 </div>
+
 <script>
   if (window.Telegram?.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
   const video = document.getElementById('video');
@@ -93,28 +94,48 @@
   const btnScan = document.getElementById('btnScan');
   const resDateEl = document.getElementById('resDate');
   const resDigitEl = document.getElementById('resDigit');
-  let workerDate = null, workerDigit = null, track = null, torchOn = false, zoom = 1;
+  let worker = null, track = null, torchOn = false, zoom = 1;
 
   async function init() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false
       });
       video.srcObject = stream;
-      track = stream.getVideoTracks();
-    } catch (e) { statusEl.textContent = 'Нет доступа к камере'; return; }
+      track = stream.getVideoTracks()[0];
+    } catch (e) {
+      statusEl.textContent = 'Нет доступа к камере';
+      return;
+    }
 
-    workerDate = await Tesseract.createWorker('eng');
-    await workerDate.setParameters({ tessedit_char_whitelist: '0123456789.', tessedit_pageseg_mode: '7' });
-    workerDigit = await Tesseract.createWorker('eng');
-    await workerDigit.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '10' });
-    statusEl.textContent = 'Готово';
-    btnScan.disabled = false;
+    try {
+      statusEl.textContent = 'Скачиваю OCR...';
+      worker = await Tesseract.createWorker('eng', 1, {
+        workerPath: 'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/worker.min.js',
+        corePath: 'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js-core/5.1.0/tesseract-core-simd.wasm.js',
+        langPath: 'https://tessdata.projectnaptha.com/4.0.0_fast',
+        logger: m => {
+          if (m.status === 'loading language traineddata') {
+            statusEl.textContent = `Язык: ${Math.round((m.progress || 0) * 100)}%`;
+          }
+        }
+      });
+      statusEl.textContent = 'Готово';
+      btnScan.disabled = false;
+    } catch (err) {
+      statusEl.textContent = 'Ошибка сети OCR';
+      alert('Не удалось загрузить базу OCR: ' + err.message);
+    }
   }
 
   document.getElementById('btnTorch').onclick = async () => {
     if (!track) return;
-    try { torchOn = !torchOn; await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (e) {}
+    try {
+      torchOn = !torchOn;
+      await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+      document.getElementById('btnTorch').classList.toggle('active', torchOn);
+    } catch (e) {}
   };
 
   document.getElementById('btnZoom').onclick = async () => {
@@ -124,6 +145,7 @@
       if (!caps.zoom) return;
       zoom = zoom === 1 ? Math.min(2, caps.zoom.max) : 1;
       await track.applyConstraints({ advanced: [{ zoom }] });
+      document.getElementById('btnZoom').classList.toggle('active', zoom > 1);
     } catch (e) {}
   };
 
@@ -161,14 +183,14 @@
   function parseDate(txt) {
     const m = txt.replace(/\s+/g, '').match(/(\d{2})\.(\d{2})\.(\d{4})/);
     if (!m) return null;
-    const d = +m, mo = +m, y = +m;
-    return (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2020 && y <= 2035) ? `${m}.${m}.${m}` : null;
+    const d = +m[1], mo = +m[2], y = +m[3];
+    return (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2020 && y <= 2035) ? `${m[1]}.${m[2]}.${m[3]}` : null;
   }
 
   function bestOf(arr) {
     const f = arr.filter(Boolean);
     if (!f.length) return null;
-    const c = {}; let b = f, max = 0;
+    const c = {}; let b = f[0], max = 0;
     for (const x of f) { c[x] = (c[x] || 0) + 1; if (c[x] > max) { max = c[x]; b = x; } }
     return b;
   }
@@ -183,15 +205,21 @@
       statusEl.textContent = `Кадр ${i}/3...`;
       crop(rDate, pDate, false, 2.5);
       crop(rDigit, pDigit, true, 3.0);
-      const [a, b] = await Promise.all([workerDate.recognize(pDate), workerDigit.recognize(pDigit)]);
+
+      await worker.setParameters({ tessedit_char_whitelist: '0123456789.', tessedit_pageseg_mode: '7' });
+      const a = await worker.recognize(pDate);
       dates.push(parseDate(a.data.text));
+
+      await worker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '10' });
+      const b = await worker.recognize(pDigit);
       const dig = b.data.text.replace(/\D/g, '');
-      digits.push(dig ? dig : null);
-      if (i < 3) await new Promise(r => setTimeout(r, 120));
+      digits.push(dig ? dig[0] : null);
+
+      if (i < 3) await new Promise(r => setTimeout(r, 100));
     }
-    const fd = bestOf(dates), fg = bestOf(digits);
-    resDateEl.textContent = fd || 'Не найдено';
-    resDigitEl.textContent = fg || '?';
+
+    resDateEl.textContent = bestOf(dates) || 'Не найдено';
+    resDigitEl.textContent = bestOf(digits) || '?';
     statusEl.textContent = 'Готово';
     btnScan.disabled = false;
   };
