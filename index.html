@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Сканер этикеток</title>
+<script src="https://telegram.org"></script>
+<script src="https://jsdelivr.net"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+  body { background: #111; color: #fff; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .camera-wrap { position: relative; flex: 1; width: 100%; overflow: hidden; background: #000; }
+  video { width: 100%; height: 100%; object-fit: cover; }
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .guide-box {
+    position: relative; width: 220px; height: 150px;
+    border: 2px dashed rgba(255,255,255,0.5); border-radius: 10px;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.58);
+  }
+  .roi-date {
+    position: absolute; top: 10px; right: 10px; width: 170px; height: 44px;
+    border: 2.5px solid #00e676; border-radius: 6px;
+  }
+  .roi-date::after {
+    content: "ДАТА"; position: absolute; top: -16px; right: 0;
+    font-size: 10px; font-weight: 700; color: #00e676;
+  }
+  .roi-digit {
+    position: absolute; bottom: 10px; right: 10px; width: 44px; height: 44px;
+    border: 2.5px solid #ffea00; border-radius: 6px;
+  }
+  .roi-digit::after {
+    content: "ЦИФРА"; position: absolute; bottom: -16px; right: 0;
+    font-size: 10px; font-weight: 700; color: #ffea00;
+  }
+  .top-bar {
+    position: absolute; top: 10px; left: 10px; right: 10px;
+    display: flex; justify-content: space-between; align-items: center; z-index: 10;
+  }
+  .status-pill { background: rgba(0,0,0,0.75); padding: 6px 10px; border-radius: 16px; font-size: 12px; }
+  .btn-icon { background: rgba(0,0,0,0.75); border: 1px solid #555; color: #fff; padding: 7px 10px; border-radius: 16px; font-size: 12px; }
+  .btn-icon.active { background: #ffea00; color: #000; font-weight: 700; }
+  .bottom-panel { background: #1a1a1a; padding: 12px 14px 18px; border-top: 1px solid #333; display: flex; flex-direction: column; gap: 10px; }
+  .debug-row { display: flex; gap: 8px; align-items: center; justify-content: center; }
+  .debug-row canvas { height: 26px; border: 1px solid #444; background: #fff; }
+  .results { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+  .card { background: #252525; padding: 8px 10px; border-radius: 8px; }
+  .card-label { font-size: 10px; color: #999; text-transform: uppercase; }
+  .card-val { font-size: 20px; font-weight: 700; color: #00e676; margin-top: 2px; }
+  .card-val.digit { color: #ffea00; text-align: center; }
+  .actions { display: flex; gap: 8px; }
+  .btn-scan { flex: 2; background: #00e676; color: #000; border: none; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 700; }
+  .btn-scan:disabled { background: #444; color: #888; }
+  .btn-copy { flex: 1; background: #333; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="camera-wrap">
+  <video id="video" autoplay playsinline muted></video>
+  <div class="top-bar">
+    <div class="status-pill" id="status">Загрузка OCR...</div>
+    <div style="display:flex;gap:5px;">
+      <button class="btn-icon" id="btnZoom">Зум</button>
+      <button class="btn-icon" id="btnTorch">Свет</button>
+    </div>
+  </div>
+  <div class="overlay">
+    <div class="guide-box">
+      <div class="roi-date" id="roiDate"></div>
+      <div class="roi-digit" id="roiDigit"></div>
+    </div>
+  </div>
+</div>
+<div class="bottom-panel">
+  <div class="debug-row">
+    <span style="font-size:11px;color:#777;">Фильтр:</span>
+    <canvas id="prevDate"></canvas>
+    <canvas id="prevDigit"></canvas>
+  </div>
+  <div class="results">
+    <div class="card"><div class="card-label">Дата прихода</div><div class="card-val" id="resDate">—</div></div>
+    <div class="card"><div class="card-label">Метка</div><div class="card-val digit" id="resDigit">—</div></div>
+  </div>
+  <div class="actions">
+    <button class="btn-scan" id="btnScan" disabled>Сканировать</button>
+    <button class="btn-copy" id="btnCopy">Копировать</button>
+  </div>
+</div>
+<script>
+  if (window.Telegram?.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
+  const video = document.getElementById('video');
+  const statusEl = document.getElementById('status');
+  const btnScan = document.getElementById('btnScan');
+  const resDateEl = document.getElementById('resDate');
+  const resDigitEl = document.getElementById('resDigit');
+  let workerDate = null, workerDigit = null, track = null, torchOn = false, zoom = 1;
+
+  async function init() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
+      });
+      video.srcObject = stream;
+      track = stream.getVideoTracks();
+    } catch (e) { statusEl.textContent = 'Нет доступа к камере'; return; }
+
+    workerDate = await Tesseract.createWorker('eng');
+    await workerDate.setParameters({ tessedit_char_whitelist: '0123456789.', tessedit_pageseg_mode: '7' });
+    workerDigit = await Tesseract.createWorker('eng');
+    await workerDigit.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '10' });
+    statusEl.textContent = 'Готово';
+    btnScan.disabled = false;
+  }
+
+  document.getElementById('btnTorch').onclick = async () => {
+    if (!track) return;
+    try { torchOn = !torchOn; await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (e) {}
+  };
+
+  document.getElementById('btnZoom').onclick = async () => {
+    if (!track) return;
+    try {
+      const caps = track.getCapabilities();
+      if (!caps.zoom) return;
+      zoom = zoom === 1 ? Math.min(2, caps.zoom.max) : 1;
+      await track.applyConstraints({ advanced: [{ zoom }] });
+    } catch (e) {}
+  };
+
+  function crop(roiEl, canvas, invert, scale) {
+    const vR = video.getBoundingClientRect(), rR = roiEl.getBoundingClientRect();
+    const vw = video.videoWidth, vh = video.videoHeight, cw = vR.width, ch = vR.height;
+    const vRatio = vw / vh, cRatio = cw / ch;
+    let rW, rH, offX = 0, offY = 0;
+    if (vRatio > cRatio) { rH = ch; rW = ch * vRatio; offX = (rW - cw) / 2; }
+    else { rW = cw; rH = cw / vRatio; offY = (rH - ch) / 2; }
+
+    const sx = (rR.left - vR.left + offX) * (vw / rW);
+    const sy = (rR.top - vR.top + offY) * (vh / rH);
+    const sw = rR.width * (vw / rW), sh = rR.height * (vh / rH);
+
+    canvas.width = Math.round(sw * scale); canvas.height = Math.round(sh * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height), d = img.data;
+    const gArr = new Uint8Array(d.length / 4);
+    let sum = 0;
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+      gArr[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += gArr[j];
+    }
+    const thr = (sum / gArr.length) * (invert ? 0.85 : 0.88);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+      let ink = gArr[j] < thr;
+      if (invert) ink = !ink;
+      d[i] = d[i + 1] = d[i + 2] = ink ? 0 : 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function parseDate(txt) {
+    const m = txt.replace(/\s+/g, '').match(/(\d{2})\.(\d{2})\.(\d{4})/);
+    if (!m) return null;
+    const d = +m, mo = +m, y = +m;
+    return (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2020 && y <= 2035) ? `${m}.${m}.${m}` : null;
+  }
+
+  function bestOf(arr) {
+    const f = arr.filter(Boolean);
+    if (!f.length) return null;
+    const c = {}; let b = f, max = 0;
+    for (const x of f) { c[x] = (c[x] || 0) + 1; if (c[x] > max) { max = c[x]; b = x; } }
+    return b;
+  }
+
+  btnScan.onclick = async () => {
+    btnScan.disabled = true;
+    const pDate = document.getElementById('prevDate'), pDigit = document.getElementById('prevDigit');
+    const rDate = document.getElementById('roiDate'), rDigit = document.getElementById('roiDigit');
+    const dates = [], digits = [];
+
+    for (let i = 1; i <= 3; i++) {
+      statusEl.textContent = `Кадр ${i}/3...`;
+      crop(rDate, pDate, false, 2.5);
+      crop(rDigit, pDigit, true, 3.0);
+      const [a, b] = await Promise.all([workerDate.recognize(pDate), workerDigit.recognize(pDigit)]);
+      dates.push(parseDate(a.data.text));
+      const dig = b.data.text.replace(/\D/g, '');
+      digits.push(dig ? dig : null);
+      if (i < 3) await new Promise(r => setTimeout(r, 120));
+    }
+    const fd = bestOf(dates), fg = bestOf(digits);
+    resDateEl.textContent = fd || 'Не найдено';
+    resDigitEl.textContent = fg || '?';
+    statusEl.textContent = 'Готово';
+    btnScan.disabled = false;
+  };
+
+  document.getElementById('btnCopy').onclick = () => {
+    navigator.clipboard?.writeText(`${resDateEl.textContent} | ${resDigitEl.textContent}`);
+    statusEl.textContent = 'Скопировано!';
+    setTimeout(() => statusEl.textContent = 'Готово', 1200);
+  };
+
+  init();
+</script>
+</body>
+</html>
